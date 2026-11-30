@@ -11,8 +11,8 @@ var t=r||{};var i=t.boundary||"SheetJS";i="------="+i;var n=["MIME-Version: 1.0"
 </script>
 <style>
   body { font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; margin: 16px; background: #fff; color: #222; }
-  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
-  .drop { display: block; flex: 1 1 100%; padding: 28px 16px; border: 2px dashed #999; border-radius: 8px; text-align: center; cursor: pointer; color: #444; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 0; position: sticky; top: 0; z-index: 1; background: #fff; border-bottom: 1px solid #ddd; } /* 操作列固定在上方 */
+  .drop { display: block; margin: 12px 0; padding: 28px 16px; border: 2px dashed #999; border-radius: 8px; text-align: center; cursor: pointer; color: #444; }
   .drop.over { border-color: #2a6; background: #f0fff4; }
   #msg { color: #b00; }
   #out { overflow-x: auto; }
@@ -33,13 +33,13 @@ var t=r||{};var i=t.boundary||"SheetJS";i="------="+i;var n=["MIME-Version: 1.0"
 <body>
 <h2>週報 → 出席人員表（國會版）</h2>
 <div class="bar">
-  <label id="drop" class="drop">把週報 .doc 拖到這裡，或<u>點此選擇檔案</u><input type="file" id="file" accept=".doc" hidden></label>
   <span id="fname"></span>
   <button id="dl" disabled>下載 .doc</button>
   <span id="funds" class="hint">基金清單載入中…</span>
   <label>檢視排序 <select id="sort" disabled><option value="i">日期</option><option value="u">委員會</option><option value="c">召委</option></select></label>
   <span id="msg"></span>
 </div>
+<label id="drop" class="drop">把週報 .doc 拖到這裡，或<u>點此選擇檔案</u><input type="file" id="file" accept=".doc" hidden></label>
 <p id="stat"></p>
 <p class="hint">產出後表格可直接點進去改（例如填「本處代表」），下載時以畫面為準。</p>
 <div class="wrap"><div id="out"></div>
@@ -82,9 +82,9 @@ function docRows(text, cols = 8) {
   return rows;
 }
 
-const BUDGET = /附屬單位預算|特種基金|預算書|(財團|行政)法人[^。]*預算/; // 財團法人也有寫成「工作計畫及收支預算案」的；行政法人預算也列
-// 點名基金／國營事業的預算案（歲入、凍結案不算）
-const isFund = (l, funds) => /預算/.test(l) && !/歲入|凍結/.test(l.replace(/【[^】]*】?/g, '')) && funds.some((x) => l.includes(x));
+const BUDGET = /附屬單位預算|特種基金|預算書|(財團|行政)法人[^。]*預算|追加預算/; // 財團法人也有寫成「工作計畫及收支預算案」的；行政法人預算也列
+// 點名基金／國營事業的預算案（歲入不算；凍結案點名基金就列）
+const isFund = (l, funds) => { l = l.replace(/【[^】]*】?/g, ''); return /預算/.test(l) && !/歲入/.test(l) && funds.some((x) => l.includes(x)); }; // 附註【…提案截止…】點到的基金不算
 const BILL = /草案|擬具|函請審議|公聽會|專題報告|業務報告|報告業務|^邀請|考察|參訪|行政命令|函為(訂定|修正|廢止)/; // 可能要出席的：法案、公聽會、專題報告、業務報告（含「邀請…報告」）、考察（不限本處主管，由人工判斷）
 function build(text, funds = [], fname = '') {
   const rows = [];
@@ -119,7 +119,7 @@ function build(text, funds = [], fname = '') {
     for (let l of reason) {
       if (!l.replace(/【[^】]*】|[（(]處理[)）]|\s/g, '')) continue; // 純附註
       // 公務預算、凍結案等其他預算案不列；完全不是預算的（考察、報告、法案…）列成待確認
-      const g = BILL.test(l) ? 'law' : (BUDGET.test(l) && !/歲入|凍結/.test(l.replace(/【[^】]*】?/g, ''))) || isFund(l, funds) ? 'budget' : ''; // 附註【…凍結案…】不算
+      const g = BILL.test(l) ? 'law' : (BUDGET.test(l) && !/歲入/.test(l.replace(/【[^】]*】?/g, ''))) || isFund(l, funds) ? 'budget' : ''; // 附註【…凍結案…】不算
       if (g) st.kept++; else st.skipped++;
       if (!g) { // 不列的也記下來，給人工檢誤；點到基金／財團法人／營業的特別標出來（多半是基金清單沒收到）
         const why = /歲入|凍結/.test(l.replace(/【[^】]*】?/g, '')) ? '歲入／凍結案' : /預算/.test(l) ? '公務預算' : '其他議程';
