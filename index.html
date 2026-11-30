@@ -99,7 +99,7 @@ function build(text, funds = [], fname = '') {
   }
   // 年：檔名「(2026.11.30~…)」→ 內文「(115年)」→「第11屆第6會期」推算 → 今年
   const fy = fname.match(/\((20\d\d)\./), ss = text.match(/第(\d+)屆第(\d+)會期/);
-  const year = fy ? fy[1] - 1911 : +(text.match(/\((\d{3})年\)/) || [])[1] || (ss ? 113 + 4 * (ss[1] - 11) + ((ss[2] - 1) >> 1) : new Date().getFullYear() - 1911); // ponytail: 會期推算不管秋季會期延到 1 月的週，檔名有年就用不到
+  const year = fy ? fy[1] - 1911 : +(text.match(/\((\d{3})年\)/) || [])[1] || (ss ? 113 + 4 * (ss[1] - 11) + ((ss[2] - 1) >> 1) + (ss[2] % 2 === 0 && /^1\//.test(rows.find((r) => r[0][0])?.[0][0] || '')) : new Date().getFullYear() - 1911); // 秋季（雙數）會期延到 1 月 → 隔年
   const meets = [], dates = [], skipped = [];
   const st = { meets: 0, items: 0, kept: 0, skipped: 0, other: 0 }; // 對帳：items = kept + skipped + other
   let date = '', wd = '';
