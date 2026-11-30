@@ -34,7 +34,7 @@ var t=r||{};var i=t.boundary||"SheetJS";i="------="+i;var n=["MIME-Version: 1.0"
 <h2>週報 → 出席人員表（國會版）</h2>
 <div class="bar">
   <span id="fname"></span>
-  <button id="dl" disabled>下載 .doc</button>
+  <button id="dl" disabled>下載國會版</button> <button id="dl2" disabled>下載長官版</button>
   <span id="funds" class="hint">基金清單載入中…</span>
   <label>檢視排序 <select id="sort" disabled><option value="i">日期</option><option value="u">委員會</option><option value="c">召委</option></select></label>
   <span id="msg"></span>
@@ -214,7 +214,7 @@ async function load(f) {
     const res = build(docText(await f.arrayBuffer()), FUNDS, f.name);
     $('out').innerHTML = render(res);
     $('out').contentEditable = 'true';
-    $('dl').disabled = $('sort').disabled = false; $('sort').value = 'i';
+    $('dl').disabled = $('dl2').disabled = $('sort').disabled = false; $('sort').value = 'i';
     const t = res.st, ok = t.items === t.kept + t.skipped + t.other;
     $('stat').innerHTML = `對帳：週報 ${t.meets} 場會議、${t.items} 項案由 ＝ 列入 ${t.kept} 項（併成 ${res.rows.length} 列，黃底 ${res.rows.filter((r) => r.law).length} 列）＋ 未列 ${t.skipped} 項（同案跨日合併後 ${res.skipped.length} 筆，見下方檢誤）＋ 院會／放假 ${t.other} 項 ` + (ok ? '<b class="ok">✓ 相符</b>' : '<b class="ng">✗ 不相符，請回報</b>');
     const m = res.title.match(/（(\d+)\/(\d+)\/(\d+)-\d+\/(\d+)\/(\d+)）/);
@@ -242,14 +242,18 @@ const order = (k) => ['out', 'skip'].forEach((id) => { // 出席表和未列入�
   rows.sort((a, b) => (k === 'c' ? v(a).localeCompare(v(b), 'zh-TW-u-co-stroke') : v(a) - v(b)) || a.dataset.i - b.dataset.i).forEach((r) => tb.append(r));
 });
 $('sort').onchange = (e) => order(e.target.value);
-$('dl').onclick = () => {
+const save = (boss) => {
   const k = $('sort').value; order('i');
-  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><xml><w:WordDocument><w:CharacterSpacingControl>CompressPunctuation</w:CharacterSpacingControl></w:WordDocument></xml><style>@page Section1{size:595.3pt 841.9pt;margin:56.7pt 42.55pt 56.7pt 42.55pt;mso-header-margin:0;mso-footer-margin:0}div.Section1{page:Section1}</style></head><body><div class="Section1">${$('out').innerHTML}</div></body></html>`; // A4、上下 2cm、左右 1.5cm，照國會版範本
+  const box = $('out').cloneNode(true); // 長官版：本處代表留白，畫面不動
+  if (boss) box.querySelectorAll('tr[data-i] > td:last-child').forEach((c) => { const p = c.querySelector('p'); c.replaceChildren(...(p ? [p] : [])); if (p) p.innerHTML = '&nbsp;'; }); // 手動改過的格子也清掉，留第一段保住字型
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><xml><w:WordDocument><w:CharacterSpacingControl>CompressPunctuation</w:CharacterSpacingControl></w:WordDocument></xml><style>@page Section1{size:595.3pt 841.9pt;margin:56.7pt 42.55pt 56.7pt 42.55pt;mso-header-margin:0;mso-footer-margin:0}div.Section1{page:Section1}</style></head><body><div class="Section1">${box.innerHTML}</div></body></html>`; // A4、上下 2cm、左右 1.5cm，照國會版範本
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + html], { type: 'application/msword' }));
-  a.download = name + '.doc'; a.click(); URL.revokeObjectURL(a.href);
+  a.download = (boss ? name.replace('國會版', '長官版') : name) + '.doc'; a.click(); URL.revokeObjectURL(a.href);
   order(k);
 };
+$('dl').onclick = () => save(false);
+$('dl2').onclick = () => save(true);
 </script>
 </body>
 </html>
