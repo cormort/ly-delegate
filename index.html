@@ -101,6 +101,14 @@ function build(text, funds = [], fname = '') {
       if (!prev[6].length) prev[6] = r[6];
     } else rows.push(r);
   }
+  // 同一格寫了兩個以上時段（「上午9時至10時 … 上午10時至下午5時30分 …」）→ 拆成多場，時段記在時間欄
+  const T = /[上下]午\d{1,2}時(\d{1,2}分)?至([上下]午)?\d{1,2}時(\d{1,2}分)?/g;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const s = rows[i][5].join(' '), at = [...s.matchAll(T)].map((m) => m.index);
+    if (at.length < 2) continue;
+    at[0] = 0; // 第一個時段前的字併進第一場
+    rows.splice(i, 1, ...at.map((a, k) => { const b = s.slice(a, at[k + 1]).trim(), t = b.match(T)[0]; return rows[i].map((c, j) => j === 2 ? [t] : j === 5 ? [b.replace(t, '').trim()] : c); }));
+  }
   // 年：檔名「(2026.11.30~…)」→ 內文「(115年)」→「第11屆第6會期」推算 → 今年
   const fy = fname.match(/\((20\d\d)\./), ss = text.match(/第(\d+)屆第(\d+)會期/);
   const year = fy ? fy[1] - 1911 : +(text.match(/\((\d{3})年\)/) || [])[1] || (ss ? 113 + 4 * (ss[1] - 11) + ((ss[2] - 1) >> 1) + (ss[2] % 2 === 0 && /^1\//.test(rows.find((r) => r[0][0])?.[0][0] || '')) : new Date().getFullYear() - 1911); // 秋季（雙數）會期延到 1 月 → 隔年
@@ -108,9 +116,11 @@ function build(text, funds = [], fname = '') {
   const st = { meets: 0, items: 0, kept: 0, skipped: 0, other: 0 }; // 對帳：items = kept + skipped + other
   let date = '', wd = '';
   // 舊式週報把多案寫在同一段「一、…二、…」→ 拆開並去掉編號
+  // 預算標題以「：」結尾（可帶（處理）），後面的「一、營業部分 二、非營業部分」是它的明細 → 不拆，整段一項。ponytail: 標題後的編號全吞，標題後若還有別的案會被併進來
   const split = (l) => l.split(/(?<=^|[。\s】）)])(?=[一二三四五六七八九十]{1,3}、)/)
+    .reduce((a, x) => { const p = a[a.length - 1]; if (p && /預算[^。]*[：:]\s*([（(][^）)]*[)）]\s*)?$/.test(p.h)) p.s += ' ' + x; else a.push({ s: x, h: x }); return a; }, []).map((x) => x.s)
     .map((x) => x.replace(/^[一二三四五六七八九十]{1,3}、\s*/, '').trim()).filter((x) => x && !/^(繼續|併案)?審查[：:]?$/.test(x)); // 拆完剩下的「繼續審查：」標頭不算一項
-  for (const [d, w, , unit, chair, raw, room] of rows) {
+  for (const [d, w, tm, unit, chair, raw, room] of rows) {
     const reason = raw.flatMap(split);
     if (d[0]) { date = d[0]; wd = w[0] || ''; dates.push(date); }
     const n = reason.filter((l) => l.replace(/【[^】]*】|[（(]處理[)）]|\s/g, '')).length; // 案由項數（不含純附註）
@@ -138,10 +148,10 @@ function build(text, funds = [], fname = '') {
     const tag = ask ? '【僅詢答】' : /詢答及處理/.test(notes) ? '【詢答及處理】' : /進行處理/.test(notes) && !/事由/.test(notes) ? '【處理】' : '';
     for (const [g, items] of Object.entries(groups)) {
       if (!items.length) continue;
-      const unitName = unit.join(''), r = room.join(''), key = g + unitName + '|' + items.join('|').replace(/[（(]處理[)）]|\s/g, '');
+      const unitName = unit.join(''), r = room.join(''), time = /時/.test(tm[0]) ? tm[0] : '', key = g + unitName + '|' + time + '|' + items.join('|').replace(/[（(]處理[)）]|\s/g, '');
       const prev = meets.find((m) => m.key === key); // 同委員會、同案由 → 併成一列（跨日）
       if (prev) { prev.dates.push(date); prev.wds.push(wd); if (!prev.rooms.includes(r)) prev.rooms.push(r); continue; }
-      meets.push({ key, dates: [date], wds: [wd], unit: unitName, chair: chair.join(''), items, tag, law: g === 'law', rooms: [r] });
+      meets.push({ key, dates: [date], wds: [wd], time, unit: unitName, chair: chair.join(''), items, tag, law: g === 'law', rooms: [r] });
     }
   }
   const md = (s) => { const [m, d] = s.split('/'); return `${+m}月${d.padStart(2, '0')}日`; };
@@ -149,7 +159,7 @@ function build(text, funds = [], fname = '') {
   return {
     title: `立法院各委員會審查日程及出席人員表（${ymd(dates[0])}-${ymd(dates[dates.length - 1])}）`,
     rows: meets.map((m) => ({
-      date: m.dates.map(md).join('\n') + `\n(星期${m.wds.join('/')})`,
+      date: m.dates.map(md).join('\n') + `\n(星期${m.wds.join('/')})` + (m.time ? '\n' + m.time : ''),
       unit: m.unit, chair: m.chair, room: m.rooms.join('\n'), law: m.law, rep: m.law ? '待確認' : '',
       items: m.items.map((x, i) => x + (i === m.items.length - 1 ? m.tag : '')),
     })),
