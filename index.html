@@ -39,7 +39,7 @@ var t=r||{};var i=t.boundary||"SheetJS";i="------="+i;var n=["MIME-Version: 1.0"
   <label>檢視排序 <select id="sort" disabled><option value="i">日期</option><option value="u">委員會</option><option value="c">召委</option></select></label>
   <span id="msg"></span>
 </div>
-<label id="drop" class="drop">把週報 .doc 拖到這裡，或<u>點此選擇檔案</u><input type="file" id="file" accept=".doc" hidden></label>
+<label id="drop" class="drop">把週報 .doc／.docx 拖到這裡，或<u>點此選擇檔案</u><input type="file" id="file" accept=".doc,.docx" hidden></label>
 <p class="hint">沒有週報？到<a href="https://www.ly.gov.tw/Pages/List.aspx?nodeid=4808" target="_blank" rel="noopener">立法院會議週報查詢</a>點進當週下載 doc 格式，或<button type="button" id="demo">載入範例週報</button>（第11屆第6會期 2026.11.30~2026.12.4）</p>
 <p id="stat"></p>
 <p class="hint">產出後表格可直接點進去改（例如填「本處代表」），下載時以畫面為準。</p>
@@ -70,6 +70,14 @@ function docText(buf) {
     else s += utf16.decode(Uint8Array.from(wd.slice(fc, fc + len * 2)));
   }
   return s.replace(/\x13[^\x13\x14\x15]*\x14?([^\x15]*)\x15/g, '$1'); // 欄位碼只留結果
+}
+// .docx（zip）：cfb 也能解 zip；把 document.xml 轉成和 docText 一樣的分隔（段落 \r、儲存格尾 \x07、列尾再一個 \x07）
+function docxText(buf) {
+  const f = CFB.find(CFB.read(new Uint8Array(buf), { type: 'array' }), '/word/document.xml');
+  if (!f) throw new Error('找不到 word/document.xml');
+  const ent = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  return new TextDecoder().decode(Uint8Array.from(f.content)) // 刪除線修訂 <w:delText>、欄位碼 <w:instrText> 不吃
+    .replace(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>|<\/w:p>|<\/w:tc>|<\/w:tr>|<[^>]*>/g, (m, t) => t != null ? t.replace(/&(\w+);/g, (_, e) => ent[e] || _) : m === '<w:tab/>' ? '\t' : m === '<w:br/>' || m === '</w:p>' ? '\r' : m === '</w:tc>' || m === '</w:tr>' ? '\x07' : '');
 }
 
 // 表格：儲存格以 \x07 結尾、列尾多一個 \x07；週報表固定 8 欄
@@ -229,7 +237,7 @@ async function load(f) {
   $('fname').textContent = '已載入：' + f.name;
   $('msg').textContent = '';
   try {
-    const res = build(docText(await f.arrayBuffer()), FUNDS, f.name);
+    const b = await f.arrayBuffer(), res = build((new Uint8Array(b)[0] === 0x50 ? docxText : docText)(b), FUNDS, f.name); // PK 開頭 = docx
     $('out').innerHTML = render(res);
     $('out').contentEditable = 'true';
     $('dl').disabled = $('dl2').disabled = $('sort').disabled = false; $('sort').value = 'i';
@@ -248,7 +256,7 @@ async function load(f) {
       rs.forEach((r) => { r.hidden = !ks.every((k) => r.textContent.toLowerCase().includes(k)); });
       $('qn').textContent = ks.length ? `符合 ${rs.filter((r) => !r.hidden).length} 筆` : '';
     };
-  } catch (err) { $('msg').textContent = '讀檔失敗：' + err.message + '（只支援 Word 97-2003 .doc）'; }
+  } catch (err) { $('msg').textContent = '讀檔失敗：' + err.message + '（只支援 Word .doc／.docx）'; }
 }
 // ponytail: Word 直接開 HTML 內容的 .doc；要真正的二進位 .doc/.docx 再換 docx 函式庫
 // 檢視排序只改畫面上的列順序（保留手動修改）；下載一律照日期
