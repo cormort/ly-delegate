@@ -36,6 +36,7 @@ var t=r||{};var i=t.boundary||"SheetJS";i="------="+i;var n=["MIME-Version: 1.0"
   <span id="fname"></span>
   <button id="dl" disabled>下載國會版</button> <button id="dl2" disabled>下載長官版</button>
   <span id="funds" class="hint">基金清單載入中…</span>
+  <label><input type="checkbox" id="split" checked> 同格多時段拆成多場</label>
   <label>檢視排序 <select id="sort" disabled><option value="i">日期</option><option value="u">委員會</option><option value="c">召委</option></select></label>
   <span id="msg"></span>
 </div>
@@ -98,7 +99,7 @@ const isFund = (l, funds) => { l = l.replace(/【[^】]*】?/g, ''); return /預
 const ADMIN = ['國家表演藝術中心', '國家中山科學研究院', '國家災害防救科技中心', '國家運動訓練中心', '國家住宅及都市更新中心', '文化內容策進院', '國家電影及視聽文化中心', '國家資通安全研究院', '國家太空中心', '國家運動科學中心', '國家原子能科技研究院', '國家運動產業發展中心'];
 const isAdmin = (l) => { l = l.replace(/【[^】]*】?/g, ''); return /預算/.test(l) && !/總預算|歲入/.test(l) && ADMIN.some((x) => l.includes(x)); };
 const BILL =/草案|擬具|函請審議|公聽會|專題報告|業務報告|報告業務|^邀請|考察|參訪|行政命令|函為(訂定|修正|廢止)/; // 可能要出席的：法案、公聽會、專題報告、業務報告（含「邀請…報告」）、考察（不限本處主管，由人工判斷）
-function build(text, funds = [], fname = '') {
+function build(text, funds = [], fname = '', splitTimes = true) {
   const rows = [];
   for (const r of docRows(text).slice(1)) { // 跨頁斷開的會議：單位、召委都空 → 接回上一列
     const prev = rows[rows.length - 1];
@@ -109,13 +110,15 @@ function build(text, funds = [], fname = '') {
       if (!prev[6].length) prev[6] = r[6];
     } else rows.push(r);
   }
-  // 同一格寫了兩個以上時段（「上午9時至10時 … 上午10時至下午5時30分 …」）→ 拆成多場，時段記在時間欄
+  // 同一格寫了兩個以上時段（「上午9時至10時 … 上午10時至下午5時30分 …」）→ 拆成多場，時段記在時間欄；不拆（頁面勾選框取消）時只去掉時段字樣，當成同一場
   const T = /[上下]午\d{1,2}時(\d{1,2}分)?至([上下]午)?\d{1,2}時(\d{1,2}分)?/g;
   for (let i = rows.length - 1; i >= 0; i--) {
     const s = rows[i][5].join(' '), at = [...s.matchAll(T)].map((m) => m.index);
     if (at.length < 2) continue;
     at[0] = 0; // 第一個時段前的字併進第一場
-    rows.splice(i, 1, ...at.map((a, k) => { const b = s.slice(a, at[k + 1]).trim(), t = b.match(T)[0]; return rows[i].map((c, j) => j === 2 ? [t] : j === 5 ? [b.replace(t, '').trim()] : c); }));
+    const parts = at.map((a, k) => { const b = s.slice(a, at[k + 1]).trim(), t = b.match(T)[0]; return [t, b.replace(t, '').trim()]; });
+    if (splitTimes) rows.splice(i, 1, ...parts.map(([t, b]) => rows[i].map((c, j) => j === 2 ? [t] : j === 5 ? [b] : c)));
+    else rows[i][5] = parts.map(([, b]) => b);
   }
   // 年：檔名「(2026.11.30~…)」→ 內文「(115年)」→「第11屆第6會期」推算 → 今年
   const fy = fname.match(/\((20\d\d)\./), ss = text.match(/第(\d+)屆第(\d+)會期/);
@@ -176,6 +179,7 @@ function build(text, funds = [], fname = '') {
 }
 // 自我測試（頁面載入時跑，結果在主控台；Node 也可呼叫）：合成一份最小週報丟進 build
 function selfTest() {
+  const r7Days = (rs) => rs.length === 2 && rs.every((r) => !/時/.test(r.date) && !r.items.some((x) => /[上下]午\d/.test(x)));
   const ok = (c, m) => { if (!c) throw new Error('自我測試失敗：' + m); };
   const doc = (...rows) => ['月／日', '星期', '時間', '單位', '輪值召委', '開會事由', '地點', '聯席委員會', ...rows.flat()].map((c, i) => c + '\x07' + (i % 8 === 7 ? '\x07' : '')).join('');
   const r7 = build(doc(['12/7', '一', '全天', '財政', '賴委員惠員', '上午9時至10時 審查「國家金融安定基金設置及管理條例」3案： 一、繼續審查本院委員郭國文等18人擬具「國家金融安定基金設置及管理條例第四條條文修正草案」案。 上午10時至下午5時30分 一、處理中華民國115年度中央政府總預算決議，有關行政院主計總處預算凍結書面報告案29案。', '群賢樓9樓大禮堂', ''])).rows;
@@ -184,7 +188,8 @@ function selfTest() {
   ok(r14.length === 1 && r14[0].items.length === 1 && /中央存款保險.*保險業務發展基金/.test(r14[0].items[0]), '12/14 預算標題後的一、二明細整段保留');
   const rg = build(doc(['12/8', '二', '全天', '經濟', '鍾委員佳濱', '一、邀請經濟部部長列席報告業務概況。二、審查行政院函請審議「某某條例草案」案。', '紅樓101會議室', ''])).rows;
   ok(rg.length === 1 && rg[0].items.length === 2, '一般「一、二、」案由照常拆開');
-  return '自我測試通過（3 項）';
+  ok(r7Days(build(doc(['12/7', '一', '全天', '財政', '賴委員惠員', '上午9時至10時 審查本院委員郭國文等18人擬具「某條例修正草案」案。 上午10時至下午5時30分 處理行政院主計總處預算凍結書面報告案29案。', '群賢樓9樓大禮堂', '']), [], '', false).rows), '不拆時段：同一場、日期不標時段、案由不留時段字樣');
+  return '自我測試通過（4 項）';
 }
 // ===== /core =====
 
@@ -245,12 +250,14 @@ const DEMO = '第11屆第6會期會議週報(2026.11.30~2026.12.4).doc';
 $('demo').onclick = () => fetch(encodeURI(DEMO)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); })
   .then((b) => load(new File([b], DEMO)))
   .catch(() => { $('msg').textContent = '範例載不到（直接開本機 index.html 時瀏覽器會擋，請改用網址或手動選檔）'; });
+let last; // 最近載入的檔，切換勾選框時重算
 async function load(f) {
   if (!f) return;
+  last = f;
   $('fname').textContent = '已載入：' + f.name;
   $('msg').textContent = '';
   try {
-    const b = await f.arrayBuffer(), res = build((new Uint8Array(b)[0] === 0x50 ? docxText : docText)(b), FUNDS, f.name); // PK 開頭 = docx
+    const b = await f.arrayBuffer(), res = build((new Uint8Array(b)[0] === 0x50 ? docxText : docText)(b), FUNDS, f.name, $('split').checked); // PK 開頭 = docx
     $('out').innerHTML = render(res);
     $('out').contentEditable = 'true';
     $('dl').disabled = $('dl2').disabled = $('sort').disabled = false; $('sort').value = 'i';
@@ -281,6 +288,7 @@ const order = (k) => ['out', 'skip'].forEach((id) => { // 出席表和未列入�
   rows.sort((a, b) => (k === 'c' ? v(a).localeCompare(v(b), 'zh-TW-u-co-stroke') : v(a) - v(b)) || a.dataset.i - b.dataset.i).forEach((r) => tb.append(r));
 });
 $('sort').onchange = (e) => order(e.target.value);
+$('split').onchange = () => load(last);
 const save = (boss) => {
   const k = $('sort').value; order('i');
   const box = $('out').cloneNode(true); // 長官版：本處代表留白，畫面不動
