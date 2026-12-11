@@ -23,7 +23,7 @@ var t=r||{};var i=t.boundary||"SheetJS";i="------="+i;var n=["MIME-Version: 1.0"
   .nokai #out p.single { line-height: 1.727; }
   #out table { margin-left: 0 !important; } /* 下載檔裡表格左移 10pt 置中凸出版面；畫面上不要切到日期欄 */
   .wrap { display: flex; gap: 16px; align-items: flex-start; } #out { flex: none; max-width: 100%; }
-  #skip { flex: 1; min-width: 0; font-size: 14px; } #skip summary { cursor: pointer; } #skip b { color: #b00; }
+  #skip { flex: 1; min-width: 0; font-size: 14px; } #skip:empty { display: none; } /* 沒內容時不顯示瀏覽器預設的「詳細資料」 */ #skip summary { cursor: pointer; } #skip b { color: #b00; }
   #skip table { border-collapse: collapse; margin-top: .5em; } #skip td, #skip th { border: 1px solid #ccc; padding: 3px 6px; vertical-align: top; text-align: left; }
   #skip tr.bud { background: #ffff00; } #skip tr.warn { background: #fde8e8; }
   #q { width: 26em; margin-top: .5em; padding: 3px 6px; font-size: 14px; }
