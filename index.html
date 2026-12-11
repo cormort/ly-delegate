@@ -125,7 +125,7 @@ function build(text, funds = [], fname = '') {
   let date = '', wd = '';
   // 舊式週報把多案寫在同一段「一、…二、…」→ 拆開並去掉編號
   // 預算標題以「：」結尾（可帶（處理）），後面的「一、營業部分 二、非營業部分」是它的明細 → 不拆，整段一項。ponytail: 標題後的編號全吞，標題後若還有別的案會被併進來
-  const split = (l) => l.split(/(?<=^|[。\s】）)])(?=[一二三四五六七八九十]{1,3}、)/)
+  const split = (l) => l.replace(/(^|[。\s】）)])(?=[一二三四五六七八九十]{1,3}、)/g, '$1\0').split('\0') // 不用 lookbehind：舊版瀏覽器會 SyntaxError
     .reduce((a, x) => { const p = a[a.length - 1]; if (p && /預算[^。]*[：:]\s*([（(][^）)]*[)）]\s*)?$/.test(p.h)) p.s += ' ' + x; else a.push({ s: x, h: x }); return a; }, []).map((x) => x.s)
     .map((x) => x.replace(/^[一二三四五六七八九十]{1,3}、\s*/, '').trim()).filter((x) => x && !/^(繼續|併案)?審查[：:]?$/.test(x)); // 拆完剩下的「繼續審查：」標頭不算一項
   for (const [d, w, tm, unit, chair, raw, room] of rows) {
@@ -174,6 +174,18 @@ function build(text, funds = [], fname = '') {
     skipped, st,
   };
 }
+// 自我測試（頁面載入時跑，結果在主控台；Node 也可呼叫）：合成一份最小週報丟進 build
+function selfTest() {
+  const ok = (c, m) => { if (!c) throw new Error('自我測試失敗：' + m); };
+  const doc = (...rows) => ['月／日', '星期', '時間', '單位', '輪值召委', '開會事由', '地點', '聯席委員會', ...rows.flat()].map((c, i) => c + '\x07' + (i % 8 === 7 ? '\x07' : '')).join('');
+  const r7 = build(doc(['12/7', '一', '全天', '財政', '賴委員惠員', '上午9時至10時 審查「國家金融安定基金設置及管理條例」3案： 一、繼續審查本院委員郭國文等18人擬具「國家金融安定基金設置及管理條例第四條條文修正草案」案。 上午10時至下午5時30分 一、處理中華民國115年度中央政府總預算決議，有關行政院主計總處預算凍結書面報告案29案。', '群賢樓9樓大禮堂', ''])).rows;
+  ok(r7.length === 2 && /上午9時至10時$/.test(r7[0].date) && /上午10時至下午5時30分$/.test(r7[1].date), '12/7 同格兩時段拆成兩列（下午場因主計總處列入）');
+  const r14 = build(doc(['12/14', '一', '全天', '財政', '林委員德福', '繼續審查中華民國116年度中央政府總預算案附屬單位預算：（處理） 一、營業部分：金融監督管理委員會主管中央存款保險股份有限公司。 二、非營業部分：金融監督管理委員會主管： (一)特別收入基金－金融監督管理基金。 (二)信託基金－保險業務發展基金。 【12月14日及16日二天一次會】', '群賢樓9樓大禮堂', ''])).rows;
+  ok(r14.length === 1 && r14[0].items.length === 1 && /中央存款保險.*保險業務發展基金/.test(r14[0].items[0]), '12/14 預算標題後的一、二明細整段保留');
+  const rg = build(doc(['12/8', '二', '全天', '經濟', '鍾委員佳濱', '一、邀請經濟部部長列席報告業務概況。二、審查行政院函請審議「某某條例草案」案。', '紅樓101會議室', ''])).rows;
+  ok(rg.length === 1 && rg[0].items.length === 2, '一般「一、二、」案由照常拆開');
+  return '自我測試通過（3 項）';
+}
 // ===== /core =====
 
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -213,6 +225,7 @@ function render({ title, rows }) {
 }
 
 const $ = (id) => document.getElementById(id);
+try { console.log(selfTest()); } catch (e) { console.error(e); }
 // 這台電腦有沒有標楷體：比較「標」字用標楷體與用 monospace 量出的寬度
 { const c = document.createElement('canvas').getContext('2d'), w = (f) => { c.font = `40px ${f}`; return c.measureText('標楷體ABC').width; };
   if (w('標楷體, DFKai-SB, monospace') === w('monospace')) document.documentElement.classList.add('nokai'); }
