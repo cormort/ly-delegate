@@ -141,7 +141,7 @@ function build(text, funds = [], fname = '') {
     for (let l of reason) {
       if (!l.replace(/【[^】]*】|[（(]處理[)）]|\s/g, '')) continue; // 純附註
       // 公務預算、凍結案等其他預算案不列；完全不是預算的（考察、報告、法案…）列成待確認
-      const g = BILL.test(l) ? 'law' : (BUDGET.test(l) && !/歲入/.test(l.replace(/【[^】]*】?/g, ''))) || isFund(l, funds) || isAdmin(l) ? 'budget' : ''; // 附註【…凍結案…】不算
+      const g = BILL.test(l) ? 'law' : (BUDGET.test(l) && !/歲入/.test(l.replace(/【[^】]*】?/g, ''))) || isFund(l, funds) || isAdmin(l) || /主計總處/.test(l.replace(/【[^】]*】?/g, '')) ? 'budget' : ''; // 附註【…凍結案…】不算；本處（主計總處）自己的案都列
       if (g) st.kept++; else st.skipped++;
       if (!g) { // 不列的也記下來，給人工檢誤；點到基金／財團法人／營業的特別標出來（多半是基金清單沒收到）
         const why = /歲入|凍結/.test(l.replace(/【[^】]*】?/g, '')) ? '歲入／凍結案' : /預算/.test(l) ? '公務預算' : '其他議程';
