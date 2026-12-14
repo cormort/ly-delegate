@@ -116,8 +116,8 @@ function build(text, funds = [], fname = '', splitTimes = true) {
     const s = rows[i][5].join(' '), at = [...s.matchAll(T)].map((m) => m.index);
     if (at.length < 2) continue;
     at[0] = 0; // 第一個時段前的字併進第一場
-    const parts = at.map((a, k) => { const b = s.slice(a, at[k + 1]).trim(), t = b.match(T)[0]; return [t, b.replace(t, '').trim()]; });
-    if (splitTimes) rows.splice(i, 1, ...parts.map(([t, b]) => rows[i].map((c, j) => j === 2 ? [t] : j === 5 ? [b] : c)));
+    const parts = at.map((a, k) => { const b = s.slice(a, at[k + 1]).trim(), t = b.match(T)[0]; return [t, b.replace(t, '').trim(), /^下午/.test(t) || (k && /下午/.test(t)) ? '下午' : '上午']; }); // 只看開頭；第二段起跨到下午就算下午場
+    if (splitTimes) rows.splice(i, 1, ...parts.map(([t, b, h]) => rows[i].map((c, j) => j === 2 ? [t, h] : j === 5 ? [b] : c)));
     else rows[i][5] = parts.map(([, b]) => b);
   }
   // 年：檔名「(2026.11.30~…)」→ 內文「(115年)」→「第11屆第6會期」推算 → 今年
@@ -162,7 +162,7 @@ function build(text, funds = [], fname = '', splitTimes = true) {
       const unitName = unit.join(''), r = room.join(''), time = /時/.test(tm[0]) ? tm[0] : '', key = g + unitName + '|' + time + '|' + items.join('|').replace(/[（(]處理[)）]|\s/g, '');
       const prev = meets.find((m) => m.key === key); // 同委員會、同案由 → 併成一列（跨日）
       if (prev) { prev.dates.push(date); prev.wds.push(wd); if (!prev.rooms.includes(r)) prev.rooms.push(r); continue; }
-      meets.push({ key, dates: [date], wds: [wd], time, unit: unitName, chair: chair.join(''), items, tag, law: g === 'law', rooms: [r] });
+      meets.push({ key, dates: [date], wds: [wd], time, half: time && tm[1], unit: unitName, chair: chair.join(''), items, tag, law: g === 'law', rooms: [r] });
     }
   }
   const md = (s) => { const [m, d] = s.split('/'); return `${+m}月${d.padStart(2, '0')}日`; };
@@ -170,7 +170,7 @@ function build(text, funds = [], fname = '', splitTimes = true) {
   return {
     title: `立法院各委員會審查日程及出席人員表（${ymd(dates[0])}-${ymd(dates[dates.length - 1])}）`,
     rows: meets.map((m) => ({
-      date: m.dates.map(md).join('\n') + `\n(星期${m.wds.join('/')})` + (m.time ? '\n' + m.time : ''),
+      date: m.dates.map(md).join('\n') + `\n(星期${m.wds.join('/')})` + (m.half ? '\n' + m.half : ''),
       unit: m.unit, chair: m.chair, room: m.rooms.join('\n'), law: m.law, rep: m.law ? '待確認' : '',
       items: m.items.map((x, i) => x + (i === m.items.length - 1 ? m.tag : '')),
     })),
@@ -179,11 +179,11 @@ function build(text, funds = [], fname = '', splitTimes = true) {
 }
 // 自我測試（頁面載入時跑，結果在主控台；Node 也可呼叫）：合成一份最小週報丟進 build
 function selfTest() {
-  const r7Days = (rs) => rs.length === 2 && rs.every((r) => !/時/.test(r.date) && !r.items.some((x) => /[上下]午\d/.test(x)));
+  const r7Days = (rs) => rs.length === 2 && rs.every((r) => !/午/.test(r.date) && !r.items.some((x) => /[上下]午\d/.test(x)));
   const ok = (c, m) => { if (!c) throw new Error('自我測試失敗：' + m); };
   const doc = (...rows) => ['月／日', '星期', '時間', '單位', '輪值召委', '開會事由', '地點', '聯席委員會', ...rows.flat()].map((c, i) => c + '\x07' + (i % 8 === 7 ? '\x07' : '')).join('');
   const r7 = build(doc(['12/7', '一', '全天', '財政', '賴委員惠員', '上午9時至10時 審查「國家金融安定基金設置及管理條例」3案： 一、繼續審查本院委員郭國文等18人擬具「國家金融安定基金設置及管理條例第四條條文修正草案」案。 上午10時至下午5時30分 一、處理中華民國115年度中央政府總預算決議，有關行政院主計總處預算凍結書面報告案29案。', '群賢樓9樓大禮堂', ''])).rows;
-  ok(r7.length === 2 && /上午9時至10時$/.test(r7[0].date) && /上午10時至下午5時30分$/.test(r7[1].date), '12/7 同格兩時段拆成兩列（下午場因主計總處列入）');
+  ok(r7.length === 2 && /上午$/.test(r7[0].date) && /下午$/.test(r7[1].date), '12/7 同格兩時段拆成兩列（下午場因主計總處列入）');
   const r14 = build(doc(['12/14', '一', '全天', '財政', '林委員德福', '繼續審查中華民國116年度中央政府總預算案附屬單位預算：（處理） 一、營業部分：金融監督管理委員會主管中央存款保險股份有限公司。 二、非營業部分：金融監督管理委員會主管： (一)特別收入基金－金融監督管理基金。 (二)信託基金－保險業務發展基金。 【12月14日及16日二天一次會】', '群賢樓9樓大禮堂', ''])).rows;
   ok(r14.length === 1 && r14[0].items.length === 1 && /中央存款保險.*保險業務發展基金/.test(r14[0].items[0]), '12/14 預算標題後的一、二明細整段保留');
   const rg = build(doc(['12/8', '二', '全天', '經濟', '鍾委員佳濱', '一、邀請經濟部部長列席報告業務概況。二、審查行政院函請審議「某某條例草案」案。', '紅樓101會議室', ''])).rows;
